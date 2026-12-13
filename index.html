@@ -343,8 +343,9 @@
 
   <main class="ds-stage hidden" id="endStage">
     <div class="ds-card" style="max-width: 720px;">
-      <div class="rnd">DIVE COMPLETE</div>
+      <div class="rnd" id="endBadge">DIVE COMPLETE</div>
       <div class="prompt" id="finalTitle">0m · Plankton</div>
+      <div class="hint" id="streakLine" style="color:#38bdf8; margin-bottom:8px;">🔥 Streak: 1 day · 🏆 Best: 0m</div>
       <table id="summaryTable">
         <thead>
           <tr><th>#</th><th>Prompt</th><th>Your Answer</th><th>Tier</th><th>100pt Gem</th></tr>
@@ -354,6 +355,7 @@
       <div class="btn-row">
         <button class="ds-dive-btn" id="shareBtn" type="button">COPY RESULT</button>
         <button class="ds-sec-btn" type="button" onclick="startDive(true)">PRACTICE DIVE (RANDOM)</button>
+        <a class="ds-sec-btn" id="suggestBtn" href="https://docs.google.com/forms/d/e/1FAIpQLSdQSRGP_mYBdtTYXF6r86kD6t5_ySbVnnwpaUOOdpfGuZOucg/viewform?usp=publish-editor" target="_blank" rel="noopener" style="text-decoration:none;">+ SUGGEST PROMPT</a>
       </div>
     </div>
   </main>
@@ -504,8 +506,26 @@
         node.style.top = `${y}px`;
       });
     }
-    let activeQuestions = [], idx = 0, score = 0, timeLeft = 25, timer = null, locked = false, history = [], lastTickSec = 25, currentDateStr = "";
+    const STORAGE_KEY = "dbs_krillion_stats_v1";
+    let activeQuestions = [], idx = 0, score = 0, timeLeft = 25, timer = null, locked = false, history = [], lastTickSec = 25, currentDateStr = "", isDailyMode = true;
     const el = id => document.getElementById(id);
+
+    function getHKDate(offsetDays = 0) {
+      const d = new Date(Date.now() + offsetDays * 86400000);
+      return d.toLocaleDateString("en-CA", { timeZone: "Asia/Hong_Kong" });
+    }
+
+    function getStats() {
+      try {
+        return JSON.parse(localStorage.getItem(STORAGE_KEY)) || { streak: 0, bestDepth: 0, lastCompletedDate: "", dailyRun: null };
+      } catch (e) {
+        return { streak: 0, bestDepth: 0, lastCompletedDate: "", dailyRun: null };
+      }
+    }
+
+    function saveStats(stats) {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(stats)); } catch (e) {}
+    }
 
     el("muteBtn").addEventListener("click", () => {
       sfxOn = !sfxOn;
@@ -514,6 +534,24 @@
     el("answerInput").addEventListener("input", () => playTone(680, 0.03, "square"));
 
     async function startDive(randomMode = false) {
+      isDailyMode = !randomMode;
+      const todayHK = getHKDate(0);
+
+      // Lock Daily Dive if already completed today (HKT)
+      if (isDailyMode) {
+        const stats = getStats();
+        if (stats.dailyRun && stats.dailyRun.date === todayHK) {
+          score = stats.dailyRun.score;
+          history = stats.dailyRun.history;
+          activeQuestions = history.map(h => h.q);
+          currentDateStr = todayHK;
+          idx = activeQuestions.length;
+          updateHUD();
+          renderEndScreen(stats.dailyRun.gems, true);
+          return;
+        }
+      }
+
       idx = 0; score = 0; targetDepth = 0; history = [];
       clearInterval(timer);
       el("krillSpeech").textContent = "blub!";
@@ -531,7 +569,7 @@
         if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
 
         activeQuestions = data.questions || [];
-        currentDateStr = data.today || new Date().toISOString().slice(0, 10);
+        currentDateStr = data.today || todayHK;
         el("modeSubtitle").textContent = randomMode
           ? "PRACTICE DIVE · 7 prompts · 25s each"
           : `DAILY DIVE (${currentDateStr}) · 7 prompts · 25s each`;
@@ -662,20 +700,7 @@
 
     async function finishGame() {
       clearInterval(timer);
-      el("gameStage").classList.add("hidden");
-      el("answerForm").classList.add("hidden");
-      el("endStage").classList.remove("hidden");
-
-      const depth = score * 10;
-      const rank = depth >= 5500 ? "One in a Krillion Old Boy"
-        : depth >= 4000 ? "Abyssal Prefect"
-        : depth >= 2500 ? "Kadoorie Deep Diver"
-        : depth >= 1000 ? "Schooler"
-        : "G7 Plankton";
-
-      el("finalTitle").textContent = `${depth}m · ${rank}`;
-
-      let gems = activeQuestions.map(() => "Loading...");
+      let gems = activeQuestions.map(() => "—");
       try {
         const res = await fetch(API_ENDPOINT, {
           method: "POST",
@@ -684,9 +709,50 @@
         });
         const data = await res.json();
         if (data.gems) gems = data.gems;
-      } catch (e) {
-        gems = activeQuestions.map(() => "—");
+      } catch (e) {}
+
+      // Save streak & daily lock only for Daily Dive
+      if (isDailyMode) {
+        const stats = getStats();
+        const todayHK = getHKDate(0);
+        const yesterdayHK = getHKDate(-1);
+        const depth = score * 10;
+
+        if (stats.lastCompletedDate === yesterdayHK) {
+          stats.streak = (stats.streak || 0) + 1;
+        } else if (stats.lastCompletedDate !== todayHK) {
+          stats.streak = 1;
+        }
+        stats.lastCompletedDate = todayHK;
+        stats.bestDepth = Math.max(stats.bestDepth || 0, depth);
+        stats.dailyRun = { date: todayHK, score, history, gems };
+        saveStats(stats);
       }
+
+      renderEndScreen(gems, false);
+    }
+
+    function renderEndScreen(gems, alreadyPlayedToday) {
+      el("gameStage").classList.add("hidden");
+      el("answerForm").classList.add("hidden");
+      el("endStage").classList.remove("hidden");
+
+      const depth = score * 10;
+      const stats = getStats();
+      const rank = depth >= 5500 ? "One in a Krillion Old Boy"
+        : depth >= 4000 ? "Abyssal Prefect"
+        : depth >= 2500 ? "Kadoorie Deep Diver"
+        : depth >= 1000 ? "Schooler"
+        : "G7 Plankton";
+
+      el("endBadge").textContent = !isDailyMode
+        ? "PRACTICE DIVE COMPLETE"
+        : alreadyPlayedToday
+        ? "TODAY'S DAILY DIVE COMPLETE · NEXT AT MIDNIGHT HKT"
+        : "DAILY DIVE COMPLETE";
+
+      el("finalTitle").textContent = `${depth}m · ${rank}`;
+      el("streakLine").textContent = `🔥 Streak: ${stats.streak || 0} day${stats.streak === 1 ? "" : "s"} · 🏆 All-Time Best: ${Math.max(stats.bestDepth || 0, depth)}m`;
 
       el("summaryTable").querySelector("tbody").innerHTML = history.map((h, i) => {
         const t = TIERS[h.pts] || TIERS[0];
@@ -704,8 +770,12 @@
 
     el("shareBtn").addEventListener("click", async () => {
       const depth = score * 10;
+      const stats = getStats();
       const emojis = history.map(h => (TIERS[h.pts] || TIERS[0]).emoji).join("");
-      const text = `DBS Krillion · ${currentDateStr}\nDepth: ${depth}m (${score}/700)\n${emojis}`;
+      const header = isDailyMode
+        ? `DBS Krillion · ${currentDateStr} (🔥 ${stats.streak}d)`
+        : `DBS Krillion · Practice Dive`;
+      const text = `${header}\nDepth: ${depth}m (${score}/700)\n${emojis}`;
       try {
         await navigator.clipboard.writeText(text);
         el("shareBtn").textContent = "COPIED!";
