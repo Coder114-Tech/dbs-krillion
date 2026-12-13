@@ -1,0 +1,721 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DBS Krillion · the daily dive</title>
+  <link href="https://fonts.googleapis.com/css2?family=VT323&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-top: #0c4a6e;
+      --bg-bot: #050a14;
+      --cyan: #38bdf8;
+      --pink: #ff5d8f;
+      --gold: #fbbf24;
+      --panel: rgba(5, 10, 20, 0.86);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'VT323', monospace; }
+    body {
+      min-height: 100vh;
+      background: linear-gradient(180deg, var(--bg-top) 0%, var(--bg-bot) 100%);
+      color: #f0f9ff;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      overflow-x: hidden;
+      position: relative;
+      transition: background 1.2s ease;
+    }
+
+    /* Animated Sea Canvas & Retro CRT Overlay */
+    #seaCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 0;
+    }
+    .ds-crt {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 50;
+      background: repeating-linear-gradient(
+        0deg,
+        rgba(0, 0, 0, 0.14) 0px,
+        rgba(0, 0, 0, 0.14) 1px,
+        transparent 1px,
+        transparent 3px
+      );
+    }
+
+    /* Top HUD */
+    .ds-hud {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 14px 20px;
+      max-width: 860px;
+      width: 100%;
+      margin: 0 auto;
+      position: relative;
+      z-index: 10;
+    }
+    .ds-pod {
+      background: var(--panel);
+      border: 2px solid #1e3a5f;
+      padding: 6px 16px;
+      min-width: 108px;
+      text-align: center;
+      box-shadow: 0 4px 0 #020617;
+    }
+    .ds-pod .label { font-size: 1rem; color: #7dd3fc; letter-spacing: 2px; }
+    .ds-pod .val { font-size: 2rem; color: #fff; line-height: 1; }
+    .ds-hud-mid { text-align: center; }
+    .ds-dots { display: flex; gap: 8px; justify-content: center; margin-bottom: 4px; }
+    .ds-dots i {
+      width: 12px; height: 12px; display: inline-block;
+      background: #1e293b; border: 1px solid #38bdf8;
+    }
+    .ds-dots i.done { background: var(--cyan); }
+    .ds-dots i.cur { background: var(--pink); box-shadow: 0 0 8px var(--pink); }
+    .ds-prompt-count { font-size: 1.2rem; color: #bae6fd; letter-spacing: 2px; }
+
+    /* Mute Button */
+    .ds-mute {
+      position: fixed;
+      top: 16px;
+      right: 16px;
+      z-index: 60;
+      background: var(--panel);
+      border: 2px solid #1e3a5f;
+      color: #7dd3fc;
+      font-size: 1.2rem;
+      padding: 4px 10px;
+      cursor: pointer;
+    }
+    .ds-mute:hover { border-color: var(--cyan); color: #fff; }
+
+    /* Scrolling Depth Landmarks */
+    .ds-landmarks {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 2;
+      overflow: hidden;
+    }
+    .ds-amb {
+      position: absolute;
+      font-size: 1.15rem;
+      color: rgba(125, 211, 252, 0.55);
+      letter-spacing: 1px;
+      white-space: nowrap;
+      transition: transform 0.6s ease-out;
+    }
+    .ds-amb.L { left: 16px; }
+    .ds-amb.R { right: 16px; }
+    .ds-amb.major { color: rgba(251, 191, 36, 0.75); font-size: 1.25rem; }
+
+    /* Center Stage */
+    .ds-stage {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      position: relative;
+      z-index: 10;
+      max-width: 820px;
+      width: 100%;
+      margin: 0 auto;
+    }
+    .ds-title {
+      font-size: 3.3rem;
+      letter-spacing: 6px;
+      color: #fff;
+      text-shadow: 0 3px 0 #0284c7;
+      line-height: 1;
+    }
+    .ds-subline { font-size: 1.2rem; color: #7dd3fc; margin-bottom: 16px; text-align: center; }
+
+    .ds-card {
+      background: var(--panel);
+      border: 2px solid var(--cyan);
+      box-shadow: 0 6px 0 #020617;
+      padding: 26px 24px;
+      width: 100%;
+      max-width: 560px;
+      text-align: center;
+    }
+    .ds-card .rnd { font-size: 1.2rem; color: var(--pink); letter-spacing: 2px; }
+    .ds-card .prompt { font-size: 2.1rem; margin: 10px 0; line-height: 1.15; color: #fff; }
+    .ds-card .hint { font-size: 1.15rem; color: #94a3b8; }
+
+    .ds-feedback {
+      min-height: 44px;
+      margin-top: 14px;
+      font-size: 1.55rem;
+      text-align: center;
+      text-shadow: 0 2px 0 #020617;
+    }
+    .tier-pill {
+      display: inline-block;
+      padding: 2px 10px;
+      border: 1px solid currentColor;
+      margin-right: 6px;
+      background: rgba(5, 10, 20, 0.9);
+    }
+
+    /* Pixel Krill Mascot with DBS Tie */
+    .ds-mascot {
+      position: fixed;
+      left: 22px;
+      top: 150px;
+      z-index: 15;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      transition: top 0.9s cubic-bezier(0.22, 1, 0.36, 1);
+      pointer-events: none;
+      animation: bob 2.6s ease-in-out infinite;
+    }
+    @keyframes bob {
+      0%, 100% { transform: translateY(0px) rotate(-2deg); }
+      50% { transform: translateY(-7px) rotate(2deg); }
+    }
+    .ds-blub {
+      background: var(--panel);
+      border: 2px solid var(--pink);
+      color: #fff;
+      padding: 2px 8px;
+      font-size: 1.15rem;
+      box-shadow: 0 3px 0 #020617;
+    }
+
+    /* Bottom Dock & Sonar Sweep */
+    .ds-dock {
+      background: #050a14;
+      border-top: 2px solid #1e3a5f;
+      padding: 14px 16px;
+      position: relative;
+      z-index: 10;
+    }
+    .ds-dock-inner {
+      max-width: 640px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .ds-sonar {
+      width: 56px; height: 56px;
+      border-radius: 50%;
+      border: 2px solid var(--cyan);
+      background: radial-gradient(circle, #0c4a6e 0%, #050a14 75%);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 1.85rem; color: #fff; flex-shrink: 0;
+      position: relative;
+      overflow: hidden;
+    }
+    .ds-sweep {
+      position: absolute;
+      inset: 0;
+      background: conic-gradient(from 0deg, rgba(56, 189, 248, 0.38), transparent 55%);
+      animation: radar 2s linear infinite;
+    }
+    @keyframes radar { to { transform: rotate(360deg); } }
+    .ds-sonar span { position: relative; z-index: 2; }
+    .ds-sonar.urgent { border-color: var(--pink); color: var(--pink); }
+
+    .ds-input-col { flex: 1; }
+    .ds-input {
+      width: 100%;
+      background: #0f172a;
+      border: 2px solid #334155;
+      color: #fff;
+      font-size: 1.65rem;
+      padding: 8px 12px;
+      outline: none;
+    }
+    .ds-input:focus { border-color: var(--cyan); }
+    .ds-fuse { height: 6px; background: #1e293b; margin-top: 4px; overflow: hidden; }
+    .ds-fuse-fill {
+      height: 100%; width: 100%;
+      background: var(--pink);
+      transform-origin: left;
+      transition: transform 0.1s linear;
+    }
+    .ds-dive-btn {
+      background: var(--pink);
+      color: #fff;
+      border: none;
+      padding: 10px 22px;
+      font-size: 1.7rem;
+      cursor: pointer;
+      box-shadow: 0 4px 0 #9d174d;
+    }
+    .ds-dive-btn:hover:not(:disabled) { filter: brightness(1.1); }
+    .ds-dive-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .ds-sec-btn {
+      background: #0f172a;
+      color: #7dd3fc;
+      border: 2px solid #38bdf8;
+      padding: 8px 16px;
+      font-size: 1.4rem;
+      cursor: pointer;
+      box-shadow: 0 4px 0 #020617;
+    }
+
+    /* Results Table */
+    table { width: 100%; border-collapse: collapse; margin: 14px 0; font-size: 1.18rem; text-align: left; }
+    td, th { padding: 6px 8px; border-bottom: 1px solid #1e293b; }
+    th { color: #7dd3fc; }
+    .btn-row { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 10px; }
+    .hidden { display: none !important; }
+    @media (max-width: 720px) {
+      .ds-amb, .ds-mascot { display: none; }
+    }
+  </style>
+</head>
+<body>
+
+  <canvas id="seaCanvas"></canvas>
+  <div class="ds-crt"></div>
+  <button class="ds-mute" id="muteBtn" type="button">SFX: ON</button>
+
+  <div class="ds-landmarks" id="landmarks"></div>
+
+  <div class="ds-hud">
+    <div class="ds-pod">
+      <div class="label">DEPTH</div>
+      <div class="val" id="hudDepth">0m</div>
+    </div>
+    <div class="ds-hud-mid">
+      <div class="ds-dots" id="hudDots"></div>
+      <div class="ds-prompt-count" id="hudCount">PROMPT 1 OF 7</div>
+    </div>
+    <div class="ds-pod">
+      <div class="label">SCORE</div>
+      <div class="val" id="hudScore">0</div>
+    </div>
+  </div>
+
+  <!-- Pixel Krill wearing a DBS Navy/White/Red Tie -->
+  <div class="ds-mascot" id="mascot">
+    <svg width="54" height="42" viewBox="0 0 18 14" shape-rendering="crispEdges">
+      <!-- Antennae -->
+      <rect x="13" y="2" width="4" height="1" fill="#ff8fab"/>
+      <rect x="14" y="4" width="4" height="1" fill="#ff8fab"/>
+      <!-- Body -->
+      <rect x="4" y="4" width="9" height="4" fill="#ff5d8f"/>
+      <rect x="2" y="6" width="4" height="3" fill="#ff5d8f"/>
+      <!-- Tail fan -->
+      <rect x="0" y="5" width="2" height="2" fill="#ff8fab"/>
+      <rect x="0" y="8" width="2" height="2" fill="#ff8fab"/>
+      <!-- Eye -->
+      <rect x="11" y="5" width="1" height="1" fill="#050a14"/>
+      <!-- DBS Striped Tie -->
+      <rect x="9" y="8" width="2" height="1" fill="#1e3a8a"/>
+      <rect x="9" y="9" width="2" height="1" fill="#ffffff"/>
+      <rect x="9" y="10" width="2" height="1" fill="#1e3a8a"/>
+      <rect x="9" y="11" width="2" height="1" fill="#dc2626"/>
+      <!-- Legs -->
+      <rect x="5" y="9" width="1" height="2" fill="#ff8fab"/>
+      <rect x="7" y="9" width="1" height="2" fill="#ff8fab"/>
+    </svg>
+    <span class="ds-blub" id="krillSpeech">blub!</span>
+  </div>
+
+  <main class="ds-stage" id="gameStage">
+    <div class="ds-title">DBS KRILLION</div>
+    <div class="ds-subline" id="modeSubtitle">DAILY DIVE · 7 prompts · 25s each</div>
+
+    <div class="ds-card">
+      <div class="rnd" id="cardRnd">PROMPT 1 OF 7</div>
+      <div class="prompt" id="cardPrompt">Diving into DBS archives...</div>
+      <div class="hint">▼ rarer answers sink deeper ▼</div>
+    </div>
+
+    <div class="ds-feedback" id="feedback"></div>
+  </main>
+
+  <main class="ds-stage hidden" id="endStage">
+    <div class="ds-card" style="max-width: 720px;">
+      <div class="rnd">DIVE COMPLETE</div>
+      <div class="prompt" id="finalTitle">0m · Plankton</div>
+      <table id="summaryTable">
+        <thead>
+          <tr><th>#</th><th>Prompt</th><th>Your Answer</th><th>Tier</th><th>100pt Gem</th></tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+      <div class="btn-row">
+        <button class="ds-dive-btn" id="shareBtn" type="button">COPY RESULT</button>
+        <button class="ds-sec-btn" type="button" onclick="startDive(true)">PRACTICE DIVE (RANDOM)</button>
+      </div>
+    </div>
+  </main>
+
+  <form class="ds-dock" id="answerForm">
+    <div class="ds-dock-inner">
+      <div class="ds-sonar" id="sonarBox">
+        <div class="ds-sweep"></div>
+        <span id="timerDigits">25</span>
+      </div>
+      <div class="ds-input-col">
+        <input class="ds-input" id="answerInput" placeholder="type one answer…" autocomplete="off" />
+        <div class="ds-fuse"><div class="ds-fuse-fill" id="fuseFill"></div></div>
+      </div>
+      <button type="submit" class="ds-dive-btn" id="diveBtn">DIVE</button>
+    </div>
+  </form>
+
+  <script>
+    const API_ENDPOINT = "/.netlify/functions/api";
+
+    // Official Krillion 7-Tier System
+    const TIERS = {
+      100: { name: "One in a Krillion", emoji: "🌟", color: "#fbbf24" },
+      85:  { name: "Deep Cut",          emoji: "🦑", color: "#c084fc" },
+      60:  { name: "Rare",              emoji: "🐡", color: "#38bdf8" },
+      30:  { name: "Schooler",          emoji: "🐟", color: "#34d399" },
+      15:  { name: "Too Clever",        emoji: "🤡", color: "#fb923c" },
+      10:  { name: "Plankton",          emoji: "🫧", color: "#94a3b8" },
+      0:   { name: "Miss",              emoji: "💀", color: "#f87171" }
+    };
+
+    const LANDMARKS = [
+      { depth: 150,  side: "L", text: "── Argyle Street Gate" },
+      { depth: 550,  side: "R", text: "DBS Swimming Pool Deep End ──" },
+      { depth: 1100, side: "L", text: "── Kadoorie Hill Slope" },
+      { depth: 1800, side: "L", major: true, text: "── THE MIDNIGHT ZONE · Boarding Curfew" },
+      { depth: 2600, side: "R", text: "Garden Fete Fishball Stall ──" },
+      { depth: 3400, side: "L", text: "── 1926 Main Building Verandah" },
+      { depth: 4200, side: "L", major: true, text: "── THE ABYSSAL ZONE · Old Boys' Archives" },
+      { depth: 5300, side: "R", text: "1869 Diocesan Home & Orphanage ──" },
+      { depth: 6100, side: "R", major: true, text: "THE HADAL ZONE · Piercy Shield Trench ──" },
+      { depth: 6900, side: "R", major: true, text: "trench floor — a perfect dive ends here ──" }
+    ];
+
+    // 8-Bit Web Audio Synthesizer
+    let sfxOn = true, audioCtx = null;
+    function playTone(freq, dur, type = "square", delay = 0) {
+      if (!sfxOn) return;
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === "suspended") audioCtx.resume();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, audioCtx.currentTime + delay);
+        gain.gain.setValueAtTime(0.06, audioCtx.currentTime + delay);
+        gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + delay + dur);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(audioCtx.currentTime + delay);
+        osc.stop(audioCtx.currentTime + delay + dur);
+      } catch (e) {}
+    }
+
+    function playTierSfx(pts) {
+      if (pts >= 85) {
+        [523, 659, 784, 1046].forEach((f, i) => playTone(f, 0.14, "square", i * 0.08));
+      } else if (pts >= 30) {
+        [392, 523].forEach((f, i) => playTone(f, 0.14, "triangle", i * 0.09));
+      } else if (pts > 0) {
+        playTone(261, 0.18, "triangle", 0);
+      } else {
+        playTone(130, 0.28, "sawtooth", 0);
+      }
+    }
+
+    // Animated Underwater Canvas
+    const canvas = document.getElementById("seaCanvas");
+    const ctx = canvas.getContext("2d");
+    let bubbles = [], currentDepth = 0, targetDepth = 0;
+
+    function resizeCanvas() {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+    }
+    window.addEventListener("resize", resizeCanvas);
+    resizeCanvas();
+
+    for (let i = 0; i < 42; i++) {
+      bubbles.push({
+        x: Math.random() * window.innerWidth,
+        y: Math.random() * window.innerHeight,
+        r: Math.random() > 0.7 ? 4 : 2,
+        speed: 0.4 + Math.random() * 1.1,
+        alpha: 0.15 + Math.random() * 0.35
+      });
+    }
+
+    function renderOcean() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      currentDepth += (targetDepth - currentDepth) * 0.06;
+
+      // Subtle depth grid lines scrolling upward as krill dives
+      const spacing = 120;
+      const offset = (currentDepth * 0.35) % spacing;
+      ctx.strokeStyle = "rgba(56, 189, 248, 0.08)";
+      ctx.lineWidth = 1;
+      for (let y = -offset; y < canvas.height; y += spacing) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(canvas.width, y);
+        ctx.stroke();
+      }
+
+      // Pixel bubbles
+      for (const b of bubbles) {
+        b.y -= b.speed + (targetDepth - currentDepth) * 0.015;
+        if (b.y < -10) {
+          b.y = canvas.height + 10;
+          b.x = Math.random() * canvas.width;
+        }
+        ctx.fillStyle = `rgba(186, 230, 253, ${b.alpha})`;
+        ctx.fillRect(Math.round(b.x), Math.round(b.y), b.r, b.r);
+      }
+
+      updateLandmarkPositions();
+      requestAnimationFrame(renderOcean);
+    }
+    requestAnimationFrame(renderOcean);
+
+    // Build Scrolling Landmarks
+    const lmWrap = document.getElementById("landmarks");
+    LANDMARKS.forEach((lm, i) => {
+      const div = document.createElement("div");
+      div.className = `ds-amb ${lm.side} ${lm.major ? "major" : ""}`;
+      div.id = `lm-${i}`;
+      div.textContent = lm.text;
+      lmWrap.appendChild(div);
+    });
+
+    function updateLandmarkPositions() {
+      const midY = window.innerHeight * 0.52;
+      LANDMARKS.forEach((lm, i) => {
+        const node = document.getElementById(`lm-${i}`);
+        if (!node) return;
+        const y = midY + (lm.depth - currentDepth) * 0.42;
+        node.style.top = `${y}px`;
+      });
+    }
+    let activeQuestions = [], idx = 0, score = 0, timeLeft = 25, timer = null, locked = false, history = [], lastTickSec = 25, currentDateStr = "";
+    const el = id => document.getElementById(id);
+
+    el("muteBtn").addEventListener("click", () => {
+      sfxOn = !sfxOn;
+      el("muteBtn").textContent = sfxOn ? "SFX: ON" : "SFX: OFF";
+    });
+    el("answerInput").addEventListener("input", () => playTone(680, 0.03, "square"));
+
+    async function startDive(randomMode = false) {
+      idx = 0; score = 0; targetDepth = 0; history = [];
+      clearInterval(timer);
+      el("krillSpeech").textContent = "blub!";
+      el("feedback").innerHTML = "";
+      el("cardPrompt").textContent = "Diving into DBS archives...";
+      el("answerInput").disabled = true;
+      el("diveBtn").disabled = true;
+      el("gameStage").classList.remove("hidden");
+      el("endStage").classList.add("hidden");
+      el("answerForm").classList.remove("hidden");
+
+      try {
+        const res = await fetch(`${API_ENDPOINT}${randomMode ? "?mode=random" : ""}`);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+
+        activeQuestions = data.questions || [];
+        currentDateStr = data.today || new Date().toISOString().slice(0, 10);
+        el("modeSubtitle").textContent = randomMode
+          ? "PRACTICE DIVE · 7 prompts · 25s each"
+          : `DAILY DIVE (${currentDateStr}) · 7 prompts · 25s each`;
+
+        updateHUD();
+        loadPrompt();
+      } catch (err) {
+        el("cardPrompt").textContent = "Connection Error";
+        el("feedback").innerHTML = `<span style="color:#f87171">${err.message}</span>`;
+      }
+    }
+
+    function updateHUD() {
+      const depth = score * 10;
+      targetDepth = depth;
+      el("hudDepth").textContent = `${depth}m`;
+      el("hudScore").textContent = score;
+      el("hudCount").textContent = `PROMPT ${Math.min(idx + 1, 7)} OF 7`;
+
+      el("hudDots").innerHTML = activeQuestions.map((_, i) =>
+        `<i class="${i < idx ? 'done' : i === idx ? 'cur' : ''}"></i>`
+      ).join("");
+
+      const pct = Math.min(depth / 7000, 1);
+      el("mascot").style.top = `${150 + pct * (window.innerHeight - 310)}px`;
+
+      document.body.style.background = depth >= 4000
+        ? "linear-gradient(180deg, #020617 0%, #000000 100%)"
+        : depth >= 1800
+        ? "linear-gradient(180deg, #082f49 0%, #020617 100%)"
+        : "linear-gradient(180deg, #0c4a6e 0%, #050a14 100%)";
+    }
+
+    function loadPrompt() {
+      if (idx >= activeQuestions.length) return finishGame();
+      locked = false;
+      timeLeft = 25;
+      lastTickSec = 25;
+      el("sonarBox").classList.remove("urgent");
+      el("cardRnd").textContent = `PROMPT ${idx + 1} OF 7`;
+      el("cardPrompt").textContent = activeQuestions[idx];
+      el("feedback").innerHTML = "";
+      el("answerInput").value = "";
+      el("answerInput").disabled = false;
+      el("diveBtn").disabled = false;
+      el("answerInput").focus();
+      updateHUD();
+
+      clearInterval(timer);
+      timer = setInterval(() => {
+        timeLeft = Math.max(0, timeLeft - 0.1);
+        const ceilSec = Math.ceil(timeLeft);
+        el("timerDigits").textContent = ceilSec;
+        el("fuseFill").style.transform = `scaleX(${timeLeft / 25})`;
+
+        if (ceilSec <= 5 && ceilSec > 0 && ceilSec !== lastTickSec) {
+          el("sonarBox").classList.add("urgent");
+          playTone(880, 0.06, "sine");
+        }
+        lastTickSec = ceilSec;
+
+        if (timeLeft <= 0) {
+          clearInterval(timer);
+          locked = true;
+          el("answerInput").disabled = true;
+          el("diveBtn").disabled = true;
+          recordRound("(time up)", 0, "Time ran out!");
+        }
+      }, 100);
+    }
+
+    el("answerForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (locked) return;
+      const raw = el("answerInput").value.trim();
+      if (!raw) return;
+
+      locked = true;
+      clearInterval(timer);
+      el("answerInput").disabled = true;
+      el("diveBtn").disabled = true;
+      el("feedback").innerHTML = `<span style="color:#7dd3fc">Checking DBS archives...</span>`;
+
+      try {
+        const res = await fetch(API_ENDPOINT, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ question: activeQuestions[idx], guess: raw })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+
+        recordRound(data.answer || raw, Number(data.pts) || 0, data.reason || "");
+      } catch (err) {
+        recordRound(raw, 0, `Server Error: ${err.message}`);
+      }
+    });
+
+    function recordRound(answerText, pts, reasonMsg) {
+      const tier = TIERS[pts] || TIERS[0];
+      score += pts;
+      history.push({ q: activeQuestions[idx], answer: answerText, pts });
+
+      playTierSfx(pts);
+
+      const speeches = {
+        100: "ONE IN A KRILLION!!",
+        85: "DEEP CUT!",
+        60: "RARE DIVE!",
+        30: "SCHOOLER!",
+        15: "TOO CLEVER...",
+        10: "PLANKTON!",
+        0: "BLUB... 0 PTS"
+      };
+      el("krillSpeech").textContent = speeches[pts] || "blub!";
+
+      el("feedback").innerHTML = `
+        <span class="tier-pill" style="color:${tier.color}">${tier.emoji} ${tier.name} (+${pts})</span>
+        <span style="color:#e2e8f0">${reasonMsg}</span>
+      `;
+
+      updateHUD();
+      setTimeout(() => {
+        idx++;
+        loadPrompt();
+      }, 1350);
+    }
+
+    async function finishGame() {
+      clearInterval(timer);
+      el("gameStage").classList.add("hidden");
+      el("answerForm").classList.add("hidden");
+      el("endStage").classList.remove("hidden");
+
+      const depth = score * 10;
+      const rank = depth >= 5500 ? "One in a Krillion Old Boy"
+        : depth >= 4000 ? "Abyssal Prefect"
+        : depth >= 2500 ? "Kadoorie Deep Diver"
+        : depth >= 1000 ? "Schooler"
+        : "G7 Plankton";
+
+      el("finalTitle").textContent = `${depth}m · ${rank}`;
+
+      let gems = activeQuestions.map(() => "Loading...");
+      try {
+        const res = await fetch(API_ENDPOINT, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "gems", questions: activeQuestions })
+        });
+        const data = await res.json();
+        if (data.gems) gems = data.gems;
+      } catch (e) {
+        gems = activeQuestions.map(() => "—");
+      }
+
+      el("summaryTable").querySelector("tbody").innerHTML = history.map((h, i) => {
+        const t = TIERS[h.pts] || TIERS[0];
+        return `
+          <tr>
+            <td>${i + 1}</td>
+            <td>${h.q}</td>
+            <td>${h.answer}</td>
+            <td style="color:${t.color}">${t.emoji} ${t.name} (+${h.pts})</td>
+            <td style="color:#fbbf24">${gems[i] || "—"}</td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    el("shareBtn").addEventListener("click", async () => {
+      const depth = score * 10;
+      const emojis = history.map(h => (TIERS[h.pts] || TIERS[0]).emoji).join("");
+      const text = `DBS Krillion · ${currentDateStr}\nDepth: ${depth}m (${score}/700)\n${emojis}`;
+      try {
+        await navigator.clipboard.writeText(text);
+        el("shareBtn").textContent = "COPIED!";
+        setTimeout(() => { el("shareBtn").textContent = "COPY RESULT"; }, 1800);
+      } catch (e) {
+        alert(text);
+      }
+    });
+
+    startDive(false);
+  </script>
+</body>
+</html>
